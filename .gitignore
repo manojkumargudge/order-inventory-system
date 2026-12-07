@@ -26,3 +26,4 @@ dist/
 desktop.ini
 
 # Deployment artifacts
+report.xml
