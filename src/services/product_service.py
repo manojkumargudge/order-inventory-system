@@ -222,21 +222,23 @@ class ProductService:
 
     async def get_low_stock_products(
         self,
-        threshold: int = 10,
+        threshold: int,
+        offset: int,
+        limit: int,
     ) -> list[Product]:
         """
         Get products below the stock threshold.
         """
 
-        return await self.repository.get_low_stock_products(
-            threshold
-        )
+        return await self.repository.get_low_stock_products(threshold, offset, limit)
 
     async def get_out_of_stock_products(
         self,
+        offset: int,
+        limit: int,
     ) -> list[Product]:
         """
         Get products with zero stock.
         """
 
-        return await self.repository.get_out_of_stock_products()
+        return await self.repository.get_out_of_stock_products(offset, limit)

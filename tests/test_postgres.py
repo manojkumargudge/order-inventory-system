@@ -331,3 +331,39 @@ async def test_concurrent_payment_success_and_cancellation_are_consistent(client
         assert cancel.status_code == 200
         assert current.json()["status"] == "FAILED"
         assert await stock(client, buyer, pid) == 1
+
+
+async def test_order_collection_pages_preserve_ownership_and_order(client, users):
+    admin, buyer, other = users
+    pid = await product(client, admin, stock=3)
+    first = await order(client, buyer, item(pid))
+    second = await order(client, buyer, item(pid))
+    third = await order(client, other, item(pid))
+    assert first.status_code == second.status_code == third.status_code == 201
+    for route, headers, expected in (
+        ("/orders", buyer, [second.json()["id"], first.json()["id"]]),
+        ("/admin/orders", admin, [third.json()["id"], second.json()["id"]]),
+    ):
+        for page, expected_id in enumerate(expected, 1):
+            response = await client.get(f"{API}{route}?page={page}&page_size=1", headers=headers)
+            assert response.status_code == 200
+            assert [row["id"] for row in response.json()] == [expected_id]
+        invalid = await client.get(f"{API}{route}?page=0&page_size=101", headers=headers)
+        assert invalid.status_code == 422
+    empty = await client.get(f"{API}/orders?page=3&page_size=1", headers=buyer)
+    assert empty.status_code == 200 and empty.json() == []
+
+
+async def test_stock_collection_pages_are_bounded_and_disjoint(client, users):
+    admin, buyer, _ = users
+    await product(client, admin, stock=0)
+    await product(client, admin, stock=0)
+    for prefix, headers in (("/products", buyer), ("/admin/inventory", admin)):
+        for suffix in ("low-stock", "out-of-stock"):
+            route = f"{API}{prefix}/{suffix}"
+            first = await client.get(f"{route}?page=1&page_size=1", headers=headers)
+            second = await client.get(f"{route}?page=2&page_size=1", headers=headers)
+            assert first.status_code == second.status_code == 200
+            assert len(first.json()) == len(second.json()) == 1
+            assert first.json()[0]["id"] != second.json()[0]["id"]
+            assert (await client.get(f"{route}?page_size=101", headers=headers)).status_code == 422

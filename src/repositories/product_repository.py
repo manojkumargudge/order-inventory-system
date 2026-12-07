@@ -383,7 +383,9 @@ class ProductRepository:
 
     async def get_low_stock_products(
         self,
-        threshold: int = 10,
+        threshold: int,
+        offset: int,
+        limit: int,
     ) -> list[Product]:
         """
         Fetch products whose stock
@@ -391,9 +393,11 @@ class ProductRepository:
         """
 
         result = await self.db.execute(
-            select(Product).where(
-                Product.stock <= threshold
-            )
+            select(Product)
+            .where(Product.stock <= threshold)
+            .order_by(Product.id)
+            .offset(offset)
+            .limit(limit)
         )
 
         return list(
@@ -402,15 +406,19 @@ class ProductRepository:
 
     async def get_out_of_stock_products(
         self,
+        offset: int,
+        limit: int,
     ) -> list[Product]:
         """
         Fetch products with zero stock.
         """
 
         result = await self.db.execute(
-            select(Product).where(
-                Product.stock == 0
-            )
+            select(Product)
+            .where(Product.stock == 0)
+            .order_by(Product.id)
+            .offset(offset)
+            .limit(limit)
         )
 
         return list(

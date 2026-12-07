@@ -154,14 +154,14 @@ class OrderService:
     async def get_orders_by_user(
         self,
         user_id: int,
+        offset: int,
+        limit: int,
     ) -> list[Order]:
         """
         Get all orders belonging to a user.
         """
 
-        return await self.order_repository.get_orders_by_user(
-            user_id
-        )
+        return await self.order_repository.get_orders_by_user(user_id, offset, limit)
 
     async def cancel_order(self, order_id: int, user_id: int) -> Order | None:
         return await self.update_order_status(order_id, OrderStatus.CANCELLED, user_id=user_id)

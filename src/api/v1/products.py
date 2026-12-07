@@ -21,6 +21,7 @@ from src.db.session import get_db
 from src.models.user import User
 from src.repositories.product_repository import ProductRepository
 from src.schemas.identifiers import DatabaseId
+from src.schemas.pagination import Pagination
 from src.schemas.inventory import StockUpdateRequest
 from src.schemas.product import (
     ProductCreate,
@@ -150,6 +151,7 @@ async def get_products(
     response_model=list[ProductResponse],
 )
 async def get_low_stock_products(
+    pagination: Pagination = Depends(),
     threshold: int = Query(
         default=10,
         ge=0,
@@ -161,9 +163,7 @@ async def get_low_stock_products(
         get_current_user,
     ),
 ):
-    return await product_service.get_low_stock_products(
-        threshold
-    )
+    return await product_service.get_low_stock_products(threshold, pagination.offset, pagination.limit)
 
 
 # ======================================================
@@ -176,6 +176,7 @@ async def get_low_stock_products(
     response_model=list[ProductResponse],
 )
 async def get_out_of_stock_products(
+    pagination: Pagination = Depends(),
     product_service: ProductService = Depends(
         get_product_service,
     ),
@@ -183,7 +184,7 @@ async def get_out_of_stock_products(
         get_current_user,
     ),
 ):
-    return await product_service.get_out_of_stock_products()
+    return await product_service.get_out_of_stock_products(pagination.offset, pagination.limit)
 
 
 # ======================================================

@@ -8,6 +8,7 @@ from src.repositories.idempotency_repository import IdempotencyConflict
 from src.repositories.order_repository import OrderRepository
 from src.repositories.product_repository import ProductRepository
 from src.schemas.identifiers import DatabaseId
+from src.schemas.pagination import Pagination
 from src.schemas.order import OrderCreate, OrderResponse
 from src.services.order_service import OrderService
 from src.core.enums import OrderStatus
@@ -84,12 +85,11 @@ async def get_order(
     response_model=list[OrderResponse],
 )
 async def get_orders(
+    pagination: Pagination = Depends(),
     current_user: User = Depends(get_current_user),
     order_service: OrderService = Depends(get_order_service),
 ):
-    return await order_service.get_orders_by_user(
-        current_user.id,
-    )
+    return await order_service.get_orders_by_user(current_user.id, pagination.offset, pagination.limit)
 
 
 @router.patch(

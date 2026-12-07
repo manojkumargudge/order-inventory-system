@@ -91,7 +91,7 @@ class OrderRepository:
         result = await self.db.execute(query)
         return result.scalar_one_or_none()
 
-    async def get_orders_by_user(self, user_id: int) -> list[Order]:
+    async def get_orders_by_user(self, user_id: int, offset: int, limit: int) -> list[Order]:
         """
         Fetch all orders belonging to a user.
         """
@@ -99,7 +99,9 @@ class OrderRepository:
             select(Order)
             .options(selectinload(Order.order_items))
             .where(Order.user_id == user_id)
-            .order_by(Order.created_at.desc())
+            .order_by(Order.created_at.desc(), Order.id.desc())
+            .offset(offset)
+            .limit(limit)
         )
 
         return list(result.scalars().all())

@@ -22,6 +22,8 @@ class AdminRepository:
 
     async def get_all_orders(
         self,
+        offset: int,
+        limit: int,
     ) -> list[Order]:
         """
         Get all orders.
@@ -32,7 +34,9 @@ class AdminRepository:
             .options(
                 selectinload(Order.order_items)
             )
-            .order_by(Order.created_at.desc())
+            .order_by(Order.created_at.desc(), Order.id.desc())
+            .offset(offset)
+            .limit(limit)
         )
 
         return list(result.scalars().all())
@@ -114,7 +118,9 @@ class AdminRepository:
 
     async def get_low_stock_products(
         self,
-        threshold: int = 10,
+        threshold: int,
+        offset: int,
+        limit: int,
     ) -> list[Product]:
         """
         Get products with stock less than or equal to the threshold.
@@ -123,13 +129,17 @@ class AdminRepository:
         result = await self.db.execute(
             select(Product)
             .where(Product.stock <= threshold)
-            .order_by(Product.stock.asc())
+            .order_by(Product.stock.asc(), Product.id)
+            .offset(offset)
+            .limit(limit)
         )
 
         return list(result.scalars().all())
 
     async def get_out_of_stock_products(
         self,
+        offset: int,
+        limit: int,
     ) -> list[Product]:
         """
         Get products with zero stock.
@@ -138,7 +148,9 @@ class AdminRepository:
         result = await self.db.execute(
             select(Product)
             .where(Product.stock == 0)
-            .order_by(Product.name)
+            .order_by(Product.name, Product.id)
+            .offset(offset)
+            .limit(limit)
         )
 
         return list(result.scalars().all())
