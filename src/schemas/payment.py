@@ -1,4 +1,5 @@
 from datetime import datetime
+from decimal import Decimal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -32,7 +33,7 @@ class PaymentResponse(BaseModel):
 
     id: int
     order_id: int
-    amount: float
+    amount: Decimal
     status: PaymentStatus
     payment_method: str
     transaction_id: str | None

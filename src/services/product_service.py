@@ -103,7 +103,7 @@ class ProductService:
         Update an existing product.
         """
 
-        product = await self.repository.get_by_id(
+        product = await self.repository.get_by_id_for_update(
             product_id
         )
 
@@ -132,7 +132,7 @@ class ProductService:
         Delete a product.
         """
 
-        product = await self.repository.get_by_id(
+        product = await self.repository.get_by_id_for_update(
             product_id
         )
 
@@ -161,7 +161,7 @@ class ProductService:
         Increase product stock.
         """
 
-        product = await self.repository.get_by_id(
+        product = await self.repository.get_by_id_for_update(
             product_id
         )
 
@@ -191,7 +191,7 @@ class ProductService:
         Decrease product stock.
         """
 
-        product = await self.repository.get_by_id(
+        product = await self.repository.get_by_id_for_update(
             product_id
         )
 
@@ -222,21 +222,23 @@ class ProductService:
 
     async def get_low_stock_products(
         self,
-        threshold: int = 10,
+        threshold: int,
+        offset: int,
+        limit: int,
     ) -> list[Product]:
         """
         Get products below the stock threshold.
         """
 
-        return await self.repository.get_low_stock_products(
-            threshold
-        )
+        return await self.repository.get_low_stock_products(threshold, offset, limit)
 
     async def get_out_of_stock_products(
         self,
+        offset: int,
+        limit: int,
     ) -> list[Product]:
         """
         Get products with zero stock.
         """
 
-        return await self.repository.get_out_of_stock_products()
+        return await self.repository.get_out_of_stock_products(offset, limit)

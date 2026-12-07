@@ -1,0 +1,78 @@
+x-app-environment: &app-environment
+  APP_NAME: Order Inventory System
+  APP_VERSION: 0.1.0
+  ENVIRONMENT: development
+  DEBUG: "false"
+  DATABASE_URL: postgresql+asyncpg://inventory:local-development@db:5432/inventory
+  SECRET_KEY: ${COMPOSE_SECRET_KEY:?set COMPOSE_SECRET_KEY in .env}
+
+services:
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: inventory
+      POSTGRES_PASSWORD: local-development
+      POSTGRES_DB: inventory
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "inventory", "-d", "inventory"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+    volumes:
+      - pgdata:/var/lib/postgresql
+
+  migrate:
+    image: order-inventory:local
+    build: .
+    environment: *app-environment
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    image: order-inventory:local
+    pull_policy: never
+    environment: *app-environment
+    ports:
+      - "127.0.0.1:8000:8000"
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=4)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  tests:
+    profiles: ["test"]
+    image: python:3.14-slim-bookworm
+    working_dir: /work
+    volumes:
+      - .:/work
+    environment:
+      <<: *app-environment
+      SECRET_KEY: local-database-test-only
+      TEST_DATABASE_URL: postgresql+asyncpg://inventory:local-development@db:5432/inventory
+      PYTHONDONTWRITEBYTECODE: "1"
+    depends_on:
+      db:
+        condition: service_healthy
+    command:
+      - sh
+      - -ec
+      - |
+        pip install --disable-pip-version-check -r requirements-dev.txt
+        ruff check .
+        mypy src
+        alembic upgrade head
+        alembic check
+        python -m pytest --cov=src --cov-branch --junitxml=report.xml
+
+volumes:
+  pgdata:

@@ -1,6 +1,6 @@
 from decimal import Decimal
 
-from sqlalchemy import Numeric, String
+from sqlalchemy import CheckConstraint, Numeric, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.models.base_model import BaseModel
@@ -12,6 +12,10 @@ class Product(BaseModel):
     """
 
     __tablename__ = "products"
+    __table_args__ = (
+        CheckConstraint("stock >= 0", name="ck_products_stock"),
+        CheckConstraint("price > 0 AND price <= 99999999.99", name="ck_products_price"),
+    )
 
     name: Mapped[str] = mapped_column(
         String(100),
@@ -37,6 +41,7 @@ class Product(BaseModel):
     order_items = relationship(
         "OrderItem",
         back_populates="product",
+        passive_deletes="all",
     )
 
     inventory_transactions = relationship(

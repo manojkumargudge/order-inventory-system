@@ -35,7 +35,7 @@ class PaymentRepository:
 
         self.db.add(payment)
 
-        await self.db.commit()
+        await self.db.flush()
         await self.db.refresh(payment)
 
         return payment
@@ -43,16 +43,16 @@ class PaymentRepository:
     async def get_payment_by_id(
         self,
         payment_id: int,
+        user_id: int | None = None,
     ) -> Payment | None:
         """
         Get payment by ID.
         """
 
-        result = await self.db.execute(
-            select(Payment).where(
-                Payment.id == payment_id
-            )
-        )
+        query = select(Payment).where(Payment.id == payment_id)
+        if user_id is not None:
+            query = query.join(Order).where(Order.user_id == user_id)
+        result = await self.db.execute(query)
 
         return result.scalar_one_or_none()
 
@@ -87,7 +87,7 @@ class PaymentRepository:
         if transaction_id is not None:
             payment.transaction_id = transaction_id
 
-        await self.db.commit()
+        await self.db.flush()
         await self.db.refresh(payment)
 
         return payment

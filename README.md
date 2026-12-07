@@ -1,121 +1,158 @@
 # Order & Inventory Management System
 
-A backend system for managing products, stock and customer orders. It is built with **FastAPI** and **PostgreSQL**, uses **JWT authentication**, and is deployed to **AWS ECS** through a **Jenkins CI/CD pipeline**.
+A FastAPI backend for product catalogs, customer profiles, stock reservations and simulated payments. PostgreSQL owns inventory and payment consistency across API replicas. Customers see their own orders and payments. Administrators manage products, stock, fulfillment and simulated payment states.
 
-![Python](https://img.shields.io/badge/python-3.14-blue)
-![FastAPI](https://img.shields.io/badge/API-FastAPI-009688)
-![PostgreSQL](https://img.shields.io/badge/DB-PostgreSQL-336791)
-![Redis](https://img.shields.io/badge/cache-Redis-DC382D)
-![Celery](https://img.shields.io/badge/jobs-Celery-37814A)
-![Docker](https://img.shields.io/badge/container-Docker-2496ED)
-![AWS](https://img.shields.io/badge/cloud-AWS%20ECS-FF9900)
-
----
-
-## Features
-
-- Async REST API with automatic Swagger docs
-- JWT authentication with hashed passwords
-- Async PostgreSQL access with SQLAlchemy 2 and asyncpg
-- Database migrations with Alembic
-- Background jobs with Celery and Redis
-- Linting (ruff), type checking (mypy) and tests (pytest) in CI
-- Containerized with Docker, deployed to AWS ECS from Jenkins
-
----
-
-## System architecture
+## Architecture
 
 ```mermaid
 flowchart LR
-    C([Client]) -->|HTTPS + JWT| API[FastAPI service<br/>AWS ECS]
-
-    subgraph App[Application]
-        API --> AUTH[Auth<br/>JWT + password hashing]
-        API --> BL[Business logic<br/>Orders and Inventory]
-        BL --> REPO[Data access<br/>SQLAlchemy async]
-        BL -.->|enqueue| Q[(Redis<br/>broker)]
-    end
-
-    REPO --> DB[(PostgreSQL)]
-    Q --> W[Celery worker]
-    W --> DB
-
-    classDef store fill:#e8f1ff,stroke:#3b82f6,color:#111
-    classDef svc fill:#e9f9ee,stroke:#22c55e,color:#111
-    class DB,Q store
-    class API,W svc
+    Client[Customer or administrator] --> Ingress[TLS ingress]
+    Ingress --> API[FastAPI on ECS]
+    API --> Auth[JWT and database roles]
+    API --> Services[Order, inventory and payment services]
+    Auth --> DB[(PostgreSQL)]
+    Services --> DB
+    API --> Ops[JSON logs and Prometheus metrics]
+    CI[Jenkins release job] --> Migration[One-off Alembic task]
+    Migration --> DB
+    Migration --> API
 ```
-
----
-
-## Order flow
 
 ```mermaid
 sequenceDiagram
-    autonumber
-    participant C as Client
-    participant A as FastAPI
-    participant S as Business logic
-    participant D as PostgreSQL
-
-    C->>A: Login with credentials
-    A->>D: Verify user
-    A-->>C: JWT access token
-    C->>A: Place order (Bearer token)
-    A->>A: Validate token and input
-    A->>S: Create order
-    S->>D: BEGIN transaction
-    S->>D: Check and reduce stock
-    alt Enough stock
-        S->>D: Save order
-        S->>D: COMMIT
-        A-->>C: Order confirmed
-    else Not enough stock
-        S->>D: ROLLBACK
-        A-->>C: Error, stock not available
+    participant C as Customer
+    participant A as API
+    participant P as PostgreSQL
+    C->>A: POST /orders with Idempotency-Key
+    A->>P: Look up active user and reserve key
+    A->>P: Lock requested products by ascending ID
+    A->>P: Validate aggregate quantities and compute Decimal total
+    alt Stock available
+        A->>P: Write order and lines, decrement stock, record result
+        A->>P: Commit
+        A-->>C: 201 with persisted order
+    else Stock or write failure
+        A->>P: Roll back stock, order and key
+        A-->>C: Error response
     end
 ```
 
----
-
-## CI/CD pipeline
-
-Every push to `main` runs this Jenkins pipeline (`Jenkinsfile`):
-
 ```mermaid
-flowchart LR
-    A[Checkout] --> B[Lint<br/>ruff]
-    B --> C[Type check<br/>mypy]
-    C --> D[Test<br/>pytest + Postgres 16]
-    D --> E[Build<br/>Docker image]
-    E --> F[Push to<br/>AWS ECR]
-    F --> G[Register new<br/>ECS task definition]
-    G --> H[Update<br/>ECS service]
-    H --> I{Service<br/>stable?}
-    I -->|Yes| J([Deployed])
-    I -->|No| K([Build fails])
-
-    classDef ok fill:#e9f9ee,stroke:#22c55e,color:#111
-    classDef check fill:#fff4e5,stroke:#f59e0b,color:#111
-    class B,C,D check
-    class J ok
+sequenceDiagram
+    participant C as Customer
+    participant A as API
+    participant P as PostgreSQL
+    C->>A: PATCH /orders/id/cancel
+    A->>P: Lock owned order
+    A->>P: Validate pending order and inspect payment
+    A->>P: Lock products by ascending ID
+    A->>P: Restore stock and record cancellation
+    A->>P: Fail pending simulated payment and commit
+    A-->>C: 200 with cancelled order
 ```
 
-- **Image tag:** the Git commit hash, so every deployment can be traced to code.
-- **Tests:** run against a real PostgreSQL 16 container, not a mock.
-- **Region:** `ap-south-1` (Mumbai).
-- **Rollout:** a new ECS task definition is registered, then the service is updated and Jenkins waits until it is stable.
+```mermaid
+erDiagram
+    USERS ||--o| CUSTOMERS : has_profile
+    USERS ||--o{ ORDERS : places
+    USERS ||--o{ IDEMPOTENCY_KEYS : scopes
+    ORDERS ||--|{ ORDER_ITEMS : contains
+    ORDERS ||--o| PAYMENTS : has_simulated_payment
+    PRODUCTS ||--o{ ORDER_ITEMS : appears_in
+    PRODUCTS ||--o{ INVENTORY_TRANSACTIONS : records_manual_movement
+```
 
----
+## Local development
 
-## Tech stack
+Use Docker Compose with a new local signing key. Run the following in PowerShell.
 
-| Layer | Tool |
-|---|---|
-| API | FastAPI, Uvicorn, Pydantic v2, pydantic-settings |
-| Database | PostgreSQL, SQLAlchemy 2 (async), asyncpg |
-| Migrations | Alembic |
-| Auth | JWT (python-jose), Argon2 / bcrypt password hashing |
-| Background jobs | Celery, Redis |
-|
+```powershell
+$env:COMPOSE_SECRET_KEY = python -c "import secrets; print(secrets.token_hex(32))"
+docker compose up --build
+```
+
+Open the local [OpenAPI documentation](http://localhost:8000/docs). Compose waits for PostgreSQL, runs migrations in a one-off container, then starts the API. The database uses an isolated Docker volume.
+
+For a native setup, install Python 3.14 and create an empty local PostgreSQL database. Copy [.env.example](.env.example) to .env, update DATABASE_URL, and fill SECRET_KEY with the output of the same Python command above. Environment variables override .env. If your shell already defines DEBUG for another program, set it to false before starting the API.
+
+```sh
+python -m venv .venv
+# Activate the virtual environment for your shell before continuing.
+python -m pip install -r requirements-dev.txt
+alembic upgrade head
+uvicorn src.main:app --no-access-log
+```
+
+Public registration creates a CUSTOMER account. To provision the first administrator in a disposable local database, register the account and run the following as the database operator using its actual username.
+
+```sql
+UPDATE users SET role = 'ADMIN' WHERE username = 'local-admin';
+```
+
+## API
+
+All business routes use the /api/v1 prefix. Authenticate using the bearer token from the form-encoded login endpoint.
+
+| Route | Access and behavior |
+| --- | --- |
+| POST /auth/register and POST /auth/login | Public, rate limited |
+| GET /auth/me and /customers/me routes | Active account, own record |
+| GET /products and GET /products/{id} | Active account, product listing supports filters and pagination |
+| Product writes, stock updates and POST /inventory/transactions | Administrator |
+| POST /orders and GET /orders | Active account, own orders |
+| GET /orders/{id} and PATCH /orders/{id}/cancel | Owner, cancellation while pending |
+| PATCH /orders/{id}/status | Administrator, state transitions validated |
+| POST /payments/{order_id} and payment reads | Order owner |
+| PATCH /payments/{id}/success, /failed or /refund | Administrator, simulated transitions only |
+| /admin routes | Administrator |
+| GET /health/live, /health/ready and /metrics | Operational endpoints. Limit metrics exposure at ingress. |
+
+```sh
+curl -X POST http://localhost:8000/api/v1/auth/register \
+  -H 'Content-Type: application/json' \
+  -d '{"username":"local-buyer","email":"buyer@example.com","full_name":"Local Buyer","password":"local-example-password"}'
+
+curl -X POST http://localhost:8000/api/v1/auth/login \
+  --data-urlencode 'username=local-buyer' --data-urlencode 'password=local-example-password'
+
+curl -X POST http://localhost:8000/api/v1/orders \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -H 'Idempotency-Key: checkout-001' -d '{"items":[{"product_id":1,"quantity":1}]}'
+
+curl -X POST http://localhost:8000/api/v1/payments/1 \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -H 'Idempotency-Key: payment-001' -d '{"payment_method":"card"}'
+```
+
+Order lists and the four low-stock and out-of-stock lists accept page and page_size. They default to page 1 and 50 records, and allow at most 100 records per page. Existing list responses remain JSON arrays. The main product catalog keeps its existing default of 10 records. Use successive pages to read beyond the first response. Offset pages can shift when concurrent writes change the collection.
+
+Set TOKEN from login and substitute IDs from actual API responses. Create the example product as an administrator before placing an order. Reusing a creation key with the same payload returns the original resource, including its current state. Reusing it with a changed payload returns 409. Keys are optional for compatibility and strongly recommended for clients that retry. Product prices, payment amounts and dashboard monetary values now serialize as decimal strings. The legacy /health path still reports liveness.
+
+## Validation
+
+```sh
+ruff check .
+mypy src
+# Point DATABASE_URL and TEST_DATABASE_URL at the same disposable PostgreSQL database.
+alembic upgrade head
+alembic check
+python -m pytest --cov=src --cov-branch --cov-report=term-missing
+python -m pip_audit -r requirements.txt --progress-spinner off
+python -m bandit -r src alembic ecs
+gitleaks git --redact=100
+```
+
+Without TEST_DATABASE_URL, pytest runs the unit and middleware tests and skips PostgreSQL tests. Run the full suite with Compose using a separate project and volume.
+
+```sh
+docker compose -p inventory-test run --rm tests
+docker compose -p inventory-test --profile test down --volumes
+```
+
+See the [verification record](docs/production-readiness.md) for measured results and remaining release gates.
+
+## CI/CD and operations
+
+GitHub Actions checks pull requests with Ruff, mypy, PostgreSQL migrations, pytest, branch coverage, pip-audit, Bandit, Gitleaks and Trivy. Jenkins validates PostgreSQL and builds the image. An explicitly enabled main-branch release pushes an immutable image to ECR, runs one migration task, verifies its exit status and updates the ECS service. See [deployment and rollback](docs/deployment.md).
+
+The API exposes database readiness, bounded connection pooling, request and correlation IDs, JSON request logs and Prometheus counters and histograms. TLS, ingress rate limits and restricted metrics access belong at the deployment boundary. See [security](docs/security.md) and [architecture](docs/architecture.md) for details.

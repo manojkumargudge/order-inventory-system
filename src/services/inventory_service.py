@@ -1,4 +1,5 @@
 from src.core.enums import InventoryTransactionType
+from src.core.metrics import BUSINESS_OPERATIONS
 from src.models.inventory_transaction import InventoryTransaction
 from src.repositories.inventory_repository import (
     InventoryRepository,
@@ -33,7 +34,7 @@ class InventoryService:
         and update product stock.
         """
 
-        product = await self.product_repository.get_by_id(
+        product = await self.product_repository.get_by_id_for_update(
             transaction_data.product_id
         )
 
@@ -88,6 +89,7 @@ class InventoryService:
 
             await self.inventory_repository.db.commit()
 
+            BUSINESS_OPERATIONS.labels("inventory_adjusted").inc()
             return transaction
 
         except Exception:

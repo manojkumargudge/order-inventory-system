@@ -1,4 +1,6 @@
-from pydantic import BaseModel
+from typing import Literal
+
+from pydantic import BaseModel, Field
 
 
 class Token(BaseModel):
@@ -7,7 +9,7 @@ class Token(BaseModel):
     """
 
     access_token: str
-    token_type: str = "bearer"
+    token_type: Literal["bearer"] = Field(default="bearer")
 
 
 class TokenPayload(BaseModel):

@@ -1,6 +1,6 @@
 from datetime import date, datetime
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from src.core.enums import (
     InventoryTransactionType,
@@ -13,10 +13,10 @@ class InventoryTransactionBase(BaseModel):
     Base schema for inventory transactions.
     """
 
-    product_id: int
-    quantity: int
+    product_id: int = Field(gt=0, le=2147483647)
+    quantity: int = Field(gt=0, le=2147483647)
     transaction_type: InventoryTransactionType
-    remarks: str | None = None
+    remarks: str | None = Field(default=None, max_length=255)
 
 
 class InventoryTransactionCreate(

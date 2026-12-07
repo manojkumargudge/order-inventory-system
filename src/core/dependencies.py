@@ -1,6 +1,6 @@
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
-from jose import ExpiredSignatureError, JWTError
+from jwt import ExpiredSignatureError, InvalidTokenError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.enums import UserRole
@@ -42,14 +42,14 @@ async def get_current_user(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    except JWTError:
+    except InvalidTokenError:
         raise credentials_exception
 
     repository = UserRepository(db)
 
     user = await repository.get_by_username(username)
 
-    if user is None:
+    if user is None or not user.is_active:
         raise credentials_exception
 
     return user
@@ -63,21 +63,12 @@ def require_roles(*allowed_roles: UserRole):
     async def role_checker(
         current_user=Depends(get_current_user),
     ):
-        print("\n========== RBAC DEBUG ==========")
-        print(f"Username      : {current_user.username}")
-        print(f"Role          : {current_user.role}")
-        print(f"Allowed Roles : {allowed_roles}")
-        print(f"Role Type     : {type(current_user.role)}")
-        print("================================\n")
-
         if current_user.role not in allowed_roles:
-            print("❌ ACCESS DENIED")
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="You do not have permission to perform this action.",
             )
 
-        print("✅ ACCESS GRANTED")
         return current_user
 
     return role_checker

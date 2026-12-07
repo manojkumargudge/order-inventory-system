@@ -68,7 +68,6 @@ async def login(
 
     return Token(
         access_token=token,
-        token_type="bearer",
     )
 
 

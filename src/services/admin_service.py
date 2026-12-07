@@ -15,12 +15,14 @@ class AdminService:
 
     async def get_all_orders(
         self,
+        offset: int,
+        limit: int,
     ):
         """
         Get all orders.
         """
 
-        return await self.admin_repository.get_all_orders()
+        return await self.admin_repository.get_all_orders(offset, limit)
 
     async def get_order_by_id(
         self,
@@ -45,24 +47,26 @@ class AdminService:
 
     async def get_low_stock_products(
         self,
-        threshold: int = 10,
+        threshold: int,
+        offset: int,
+        limit: int,
     ):
         """
         Get products with low stock.
         """
 
-        return await self.admin_repository.get_low_stock_products(
-            threshold
-        )
+        return await self.admin_repository.get_low_stock_products(threshold, offset, limit)
 
     async def get_out_of_stock_products(
         self,
+        offset: int,
+        limit: int,
     ):
         """
         Get products that are out of stock.
         """
 
-        return await self.admin_repository.get_out_of_stock_products()
+        return await self.admin_repository.get_out_of_stock_products(offset, limit)
 
     async def restock_product(
         self,

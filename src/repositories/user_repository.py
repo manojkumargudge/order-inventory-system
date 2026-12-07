@@ -1,8 +1,9 @@
+from anyio.to_thread import run_sync
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.enums import UserRole
-from src.core.security import hash_password
+from src.core.security import hash_password, password_workers
 from src.models.user import User
 from src.schemas.auth import UserRegister
 
@@ -47,7 +48,7 @@ class UserRepository:
             username=user_data.username,
             email=user_data.email,
             full_name=user_data.full_name,
-            hashed_password=hash_password(user_data.password),
+            hashed_password=await run_sync(hash_password, user_data.password, limiter=password_workers),
             role=UserRole.CUSTOMER,
         )
 

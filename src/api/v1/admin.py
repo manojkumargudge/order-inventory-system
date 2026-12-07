@@ -5,6 +5,8 @@ from src.core.dependencies import require_admin
 from src.db.session import get_db
 from src.models.user import User
 from src.repositories.admin_repository import AdminRepository
+from src.schemas.identifiers import DatabaseId
+from src.schemas.pagination import Pagination
 from src.schemas.dashboard import DashboardResponse
 from src.schemas.order import OrderResponse
 from src.schemas.product import ProductResponse
@@ -30,6 +32,7 @@ def get_admin_service(
     response_model=list[OrderResponse],
 )
 async def get_all_orders(
+    pagination: Pagination = Depends(),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_admin()),
 ):
@@ -39,7 +42,7 @@ async def get_all_orders(
 
     service = get_admin_service(db)
 
-    return await service.get_all_orders()
+    return await service.get_all_orders(pagination.offset, pagination.limit)
 
 
 @router.get(
@@ -47,7 +50,7 @@ async def get_all_orders(
     response_model=OrderResponse,
 )
 async def get_order_by_id(
-    order_id: int,
+    order_id: DatabaseId,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_admin()),
 ):
@@ -90,6 +93,7 @@ async def get_dashboard(
     response_model=list[ProductResponse],
 )
 async def get_low_stock_products(
+    pagination: Pagination = Depends(),
     threshold: int = Query(
         default=10,
         ge=0,
@@ -104,7 +108,7 @@ async def get_low_stock_products(
 
     service = get_admin_service(db)
 
-    return await service.get_low_stock_products(threshold)
+    return await service.get_low_stock_products(threshold, pagination.offset, pagination.limit)
 
 
 @router.get(
@@ -112,6 +116,7 @@ async def get_low_stock_products(
     response_model=list[ProductResponse],
 )
 async def get_out_of_stock_products(
+    pagination: Pagination = Depends(),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_admin()),
 ):
@@ -121,7 +126,7 @@ async def get_out_of_stock_products(
 
     service = get_admin_service(db)
 
-    return await service.get_out_of_stock_products()
+    return await service.get_out_of_stock_products(pagination.offset, pagination.limit)
 
 
 @router.patch(
@@ -129,10 +134,11 @@ async def get_out_of_stock_products(
     response_model=ProductResponse,
 )
 async def restock_product(
-    product_id: int,
+    product_id: DatabaseId,
     quantity: int = Query(
         ...,
         gt=0,
+        le=2147483647,
         description="Quantity to add",
     ),
     db: AsyncSession = Depends(get_db),
@@ -162,7 +168,7 @@ async def restock_product(
     "/users/{user_id}/role",
 )
 async def change_user_role(
-    user_id: int,
+    user_id: DatabaseId,
     role_data: UserRoleUpdate,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_admin()),

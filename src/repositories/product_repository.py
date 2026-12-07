@@ -65,6 +65,19 @@ class ProductRepository:
             product_id,
         )
 
+    async def get_by_id_for_update(
+        self,
+        product_id: int,
+    ) -> Product | None:
+        """Lock one product row until the surrounding transaction ends."""
+        result = await self.db.execute(
+            select(Product)
+            .where(Product.id == product_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        return result.scalar_one_or_none()
+
     async def get_by_name(
         self,
         name: str,
@@ -196,6 +209,8 @@ class ProductRepository:
             query = query.where(
                 Product.stock > 0
             )
+        elif in_stock is False:
+            query = query.where(Product.stock == 0)
 
         return query
 
@@ -210,7 +225,7 @@ class ProductRepository:
         """
 
         if sort_by is None:
-            return query
+            return query.order_by(Product.id)
 
         column = self.SORT_FIELD_MAPPING.get(
             sort_by
@@ -221,11 +236,11 @@ class ProductRepository:
 
         if order == SortOrder.DESC:
             return query.order_by(
-                column.desc()
+                column.desc(), Product.id
             )
 
         return query.order_by(
-            column.asc()
+            column.asc(), Product.id
         )
 
     def _apply_pagination(
@@ -260,6 +275,9 @@ class ProductRepository:
         update_data = product_data.model_dump(
             exclude_unset=True
         )
+
+        if any(key in update_data and update_data[key] is None for key in ("name", "price", "stock")):
+            raise ValueError("Name, price and stock must have values when supplied.")
 
         for key, value in update_data.items():
             setattr(
@@ -332,6 +350,8 @@ class ProductRepository:
         Reduce product stock.
         """
 
+        if quantity <= 0 or product.stock < quantity:
+            raise ValueError("Insufficient stock.")
         product.stock -= quantity
 
         await self.db.flush()
@@ -350,6 +370,8 @@ class ProductRepository:
         Increase product stock.
         """
 
+        if quantity <= 0:
+            raise ValueError("Quantity must be greater than zero.")
         product.stock += quantity
 
         await self.db.flush()
@@ -361,7 +383,9 @@ class ProductRepository:
 
     async def get_low_stock_products(
         self,
-        threshold: int = 10,
+        threshold: int,
+        offset: int,
+        limit: int,
     ) -> list[Product]:
         """
         Fetch products whose stock
@@ -369,9 +393,11 @@ class ProductRepository:
         """
 
         result = await self.db.execute(
-            select(Product).where(
-                Product.stock <= threshold
-            )
+            select(Product)
+            .where(Product.stock <= threshold)
+            .order_by(Product.id)
+            .offset(offset)
+            .limit(limit)
         )
 
         return list(
@@ -380,15 +406,19 @@ class ProductRepository:
 
     async def get_out_of_stock_products(
         self,
+        offset: int,
+        limit: int,
     ) -> list[Product]:
         """
         Fetch products with zero stock.
         """
 
         result = await self.db.execute(
-            select(Product).where(
-                Product.stock == 0
-            )
+            select(Product)
+            .where(Product.stock == 0)
+            .order_by(Product.id)
+            .offset(offset)
+            .limit(limit)
         )
 
         return list(

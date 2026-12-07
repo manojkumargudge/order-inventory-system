@@ -9,8 +9,8 @@ class OrderItemCreate(BaseModel):
     Schema for a single item in an order request.
     """
 
-    product_id: int = Field(..., gt=0)
-    quantity: int = Field(..., gt=0)
+    product_id: int = Field(..., gt=0, le=2147483647)
+    quantity: int = Field(..., gt=0, le=2147483647)
 
 
 class OrderCreate(BaseModel):
@@ -18,7 +18,7 @@ class OrderCreate(BaseModel):
     Schema for creating a new order.
     """
 
-    items: list[OrderItemCreate]
+    items: list[OrderItemCreate] = Field(min_length=1, max_length=100)
 
 
 class OrderItemResponse(BaseModel):

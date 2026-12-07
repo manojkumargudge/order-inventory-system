@@ -1,45 +1,25 @@
-# ---- Build stage: install deps into a venv ----
-FROM python:3.14-slim AS builder
+FROM python:3.14-alpine3.24 AS builder
 
-WORKDIR /app
-
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    build-essential \
-    git \
-    libpq-dev \
-    && rm -rf /var/lib/apt/lists/*
-
-RUN python -m venv /opt/venv
-ENV PATH="/opt/venv/bin:$PATH"
-
+RUN python -m venv --without-pip /opt/venv
+WORKDIR /build
 COPY requirements.txt .
-RUN pip install --no-cache-dir --upgrade pip \
-    && pip install --no-cache-dir -r requirements.txt
+RUN pip --python /opt/venv/bin/python install --no-cache-dir --only-binary=:all: -r requirements.txt
 
-# ---- Runtime stage: slim image, no build tools ----
-FROM python:3.14-slim AS runtime
+FROM python:3.14-alpine3.24 AS runtime
 
+ENV PATH="/opt/venv/bin:$PATH" PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 WORKDIR /app
-
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    libpq5 \
-    && rm -rf /var/lib/apt/lists/* \
-    && useradd --create-home --uid 1000 appuser
-
+RUN apk upgrade --no-cache \
+    && /usr/local/bin/python -m pip uninstall --yes pip \
+    && rm -rf /usr/local/lib/python3.14/ensurepip \
+    && addgroup -S -g 10001 app \
+    && adduser -S -D -H -u 10001 -G app app
 COPY --from=builder /opt/venv /opt/venv
-ENV PATH="/opt/venv/bin:$PATH"
-
 COPY src ./src
 COPY alembic ./alembic
 COPY alembic.ini .
 
-USER appuser
-
+USER 10001:10001
 EXPOSE 8000
-
-HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-    CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')" || exit 1
-
-# Run migrations, then start the app. Real secrets/DB URL come from the
-# ECS task definition's environment, not from this image.
-CMD ["sh", "-c", "alembic upgrade head && uvicorn src.main:app --host 0.0.0.0 --port 8000"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/live', timeout=3)"]
+CMD ["uvicorn", "src.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log", "--timeout-graceful-shutdown", "25"]

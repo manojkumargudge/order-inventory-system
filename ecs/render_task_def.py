@@ -1,44 +1,61 @@
-"""
-Takes the JSON output of `aws ecs describe-task-definition`, replaces the
-container image with the newly built one, strips fields that
-`register-task-definition` doesn't accept on input, and writes the result
-back out so it can be passed to `--cli-input-json`.
+"""Render an ECS service or migration task definition from the active revision."""
 
-Usage:
-    python render_task_def.py <current-task-def.json> <new-image-uri> <output.json>
-"""
-
+import argparse
 import json
-import sys
+from pathlib import Path
 
-READ_ONLY_FIELDS = [
-    "taskDefinitionArn",
-    "revision",
-    "status",
-    "requiresAttributes",
-    "compatibilities",
-    "registeredAt",
-    "registeredBy",
-]
+APP_CONTAINER = "order-inventory-system"
+READ_ONLY_FIELDS = (
+    "taskDefinitionArn", "revision", "status", "requiresAttributes",
+    "compatibilities", "registeredAt", "registeredBy", "deregisteredAt",
+)
 
 
 def main() -> None:
-    input_path, new_image, output_path = sys.argv[1], sys.argv[2], sys.argv[3]
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("input", type=Path)
+    parser.add_argument("image")
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--migration-secret-arn")
+    args = parser.parse_args()
 
-    with open(input_path) as f:
-        task_def = json.load(f)
-
+    definition = json.loads(args.input.read_text(encoding="utf-8"))
     for field in READ_ONLY_FIELDS:
-        task_def.pop(field, None)
+        definition.pop(field, None)
 
-    # Assumes a single-container task definition, which matches this app.
-    if not task_def.get("containerDefinitions"):
-        raise ValueError("Task definition has no containerDefinitions")
+    container = next(
+        (item for item in definition["containerDefinitions"] if item["name"] == APP_CONTAINER),
+        None,
+    )
+    if container is None:
+        parser.error(f"Task definition must include {APP_CONTAINER}.")
+    container["image"] = args.image
+    container["readonlyRootFilesystem"] = True
+    container["stopTimeout"] = 35
+    container["healthCheck"] = {
+        "command": ["CMD", "python", "-c",
+                    "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/live', timeout=3)"],
+        "interval": 30,
+        "timeout": 5,
+        "retries": 3,
+        "startPeriod": 15,
+    }
+    if args.migration_secret_arn:
+        definition["family"] += "-migration"
+        definition["containerDefinitions"] = [container]
+        container.pop("healthCheck")
+        container.pop("dependsOn", None)
+        container.pop("entryPoint", None)
+        container["command"] = ["alembic", "upgrade", "head"]
+        container["portMappings"] = []
+        container["environment"] = [
+            item for item in container.get("environment", []) if item["name"] != "DATABASE_URL"
+        ]
+        container["secrets"] = [
+            item for item in container.get("secrets", []) if item["name"] != "DATABASE_URL"
+        ] + [{"name": "DATABASE_URL", "valueFrom": args.migration_secret_arn}]
 
-    task_def["containerDefinitions"][0]["image"] = new_image
-
-    with open(output_path, "w") as f:
-        json.dump(task_def, f, indent=2)
+    args.output.write_text(json.dumps(definition, indent=2) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":

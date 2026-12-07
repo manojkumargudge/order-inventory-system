@@ -73,7 +73,25 @@ class OrderRepository:
 
         return result.scalar_one_or_none()
 
-    async def get_orders_by_user(self, user_id: int) -> list[Order]:
+    async def get_order_for_update(
+        self,
+        order_id: int,
+        user_id: int | None = None,
+    ) -> Order | None:
+        """Lock the order row to serialize cancellation and status updates."""
+        query = (
+            select(Order)
+            .options(selectinload(Order.order_items))
+            .where(Order.id == order_id)
+            .with_for_update(of=Order)
+            .execution_options(populate_existing=True)
+        )
+        if user_id is not None:
+            query = query.where(Order.user_id == user_id)
+        result = await self.db.execute(query)
+        return result.scalar_one_or_none()
+
+    async def get_orders_by_user(self, user_id: int, offset: int, limit: int) -> list[Order]:
         """
         Fetch all orders belonging to a user.
         """
@@ -81,7 +99,9 @@ class OrderRepository:
             select(Order)
             .options(selectinload(Order.order_items))
             .where(Order.user_id == user_id)
-            .order_by(Order.created_at.desc())
+            .order_by(Order.created_at.desc(), Order.id.desc())
+            .offset(offset)
+            .limit(limit)
         )
 
         return list(result.scalars().all())
