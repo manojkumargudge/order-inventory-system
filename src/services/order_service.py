@@ -1,10 +1,13 @@
 from decimal import Decimal
 
-from src.core.enums import OrderStatus
+from src.core.enums import OrderStatus, PaymentStatus
+from src.core.metrics import BUSINESS_OPERATIONS
 from src.models.order import Order
 from src.models.order_item import OrderItem
 from src.models.product import Product
+from src.repositories.idempotency_repository import reserve_key
 from src.repositories.order_repository import OrderRepository
+from src.repositories.payment_repository import PaymentRepository
 from src.repositories.product_repository import ProductRepository
 from src.schemas.order import OrderCreate
 from src.services.order_status_service import OrderStatusService
@@ -27,17 +30,27 @@ class OrderService:
         self,
         user_id: int,
         order_data: OrderCreate,
+        idempotency_key: str | None = None,
     ) -> Order:
         """
         Create a new order.
         """
 
-        if not order_data.items:
-            raise ValueError(
-                "Order must contain at least one item."
-            )
-
+        db = self.order_repository.db
         try:
+            reservation = None
+            if idempotency_key is not None:
+                reservation = await reserve_key(
+                    db, user_id, "order", idempotency_key, order_data.model_dump(mode="json")
+                )
+                if reservation.resource_id is not None:
+                    existing = await self.order_repository.get_order_by_id_and_user(
+                        reservation.resource_id, user_id
+                    )
+                    if existing is None:
+                        raise RuntimeError("Idempotent order could not be retrieved.")
+                    return existing
+
             total_amount = Decimal("0.00")
 
             requested_quantities: dict[int, int] = {}
@@ -70,9 +83,16 @@ class OrderService:
 
                 products_by_id[product_id] = product
 
+            total_amount = sum(
+                (products_by_id[item.product_id].price * item.quantity for item in order_data.items),
+                total_amount,
+            )
+            if total_amount > Decimal("99999999.99"):
+                raise ValueError("Order total exceeds the supported maximum.")
+
             order = Order(
                 user_id=user_id,
-                total_amount=Decimal("0.00"),
+                total_amount=total_amount,
                 status=OrderStatus.PENDING,
             )
 
@@ -80,9 +100,6 @@ class OrderService:
 
             for item in order_data.items:
                 product = products_by_id[item.product_id]
-
-                subtotal = product.price * item.quantity
-                total_amount += subtotal
 
                 order_item = OrderItem(
                     order_id=order.id,
@@ -100,11 +117,8 @@ class OrderService:
                     item.quantity,
                 )
 
-            order.total_amount = total_amount
-
-            order = await self.order_repository.save(order)
-
-            await self.order_repository.db.commit()
+            if reservation is not None:
+                reservation.resource_id = order.id
 
             created_order = await self.order_repository.get_order_by_id(
                 order.id
@@ -115,6 +129,8 @@ class OrderService:
                     f"Order {order.id} was created but could not be retrieved."
                 )
 
+            await db.commit()
+            BUSINESS_OPERATIONS.labels("order_created").inc()
             return created_order
 
         except Exception:
@@ -147,104 +163,51 @@ class OrderService:
             user_id
         )
 
-    async def cancel_order(
-        self,
-        order_id: int,
-        user_id: int,
-    ) -> Order | None:
-        """
-        Cancel an existing order and restore inventory.
-        """
-
-        order = await self.order_repository.get_order_by_id_and_user_for_update(
-            order_id,
-            user_id,
-        )
-
-        if order is None:
-            return None
-
-        if order.status != OrderStatus.PENDING:
-            raise ValueError(
-                "Only pending orders can be cancelled."
-            )
-
-        try:
-            # Lock the order so concurrent cancellation attempts cannot restock twice.
-            # Lock all products in stable order to prevent inter-order deadlocks.
-            for item in sorted(order.order_items, key=lambda value: value.product_id):
-                product = await self.product_repository.get_by_id_for_update(
-                    item.product_id
-                )
-
-                if product is not None:
-                    await self.product_repository.increase_stock(
-                        product,
-                        item.quantity,
-                    )
-
-            order.status = OrderStatus.CANCELLED
-
-            order = await self.order_repository.save(order)
-
-            await self.order_repository.db.commit()
-
-            updated_order = await self.order_repository.get_order_by_id(
-                order.id
-            )
-
-            if updated_order is None:
-                raise RuntimeError(
-                    f"Order {order.id} was updated but could not be retrieved."
-                )
-
-            return updated_order
-
-        except Exception:
-            await self.order_repository.db.rollback()
-            raise
+    async def cancel_order(self, order_id: int, user_id: int) -> Order | None:
+        return await self.update_order_status(order_id, OrderStatus.CANCELLED, user_id=user_id)
 
     async def update_order_status(
         self,
         order_id: int,
-        user_id: int,
         new_status: OrderStatus,
+        *,
+        user_id: int | None = None,
     ) -> Order | None:
-        """
-        Update an order status after validating the workflow.
-        """
-
-        order = await self.order_repository.get_order_by_id_and_user(
-            order_id,
-            user_id,
-        )
-
-        if order is None:
-            return None
-
-        OrderStatusService.validate_transition(
-            order.status,
-            new_status,
-        )
-
-        order.status = new_status
-
+        """Apply a transition while holding the order lock. A user scope is for owner cancellation."""
+        db = self.order_repository.db
         try:
-            order = await self.order_repository.save(order)
+            order = await self.order_repository.get_order_for_update(order_id, user_id)
+            if order is None:
+                await db.rollback()
+                return None
 
-            await self.order_repository.db.commit()
+            if user_id is not None and (
+                new_status != OrderStatus.CANCELLED or order.status != OrderStatus.PENDING
+            ):
+                raise ValueError("Customers can only cancel their own pending orders.")
+            OrderStatusService.validate_transition(order.status, new_status)
 
-            updated_order = await self.order_repository.get_order_by_id(
-                order.id
-            )
+            if new_status == OrderStatus.CANCELLED:
+                payment = await PaymentRepository(db).get_payment_by_order_id(order_id)
+                if payment is not None and payment.status == PaymentStatus.SUCCESS:
+                    raise ValueError("Refund the simulated payment before cancelling the order.")
+                if payment is not None and payment.status == PaymentStatus.PENDING:
+                    payment.status = PaymentStatus.FAILED
 
-            if updated_order is None:
-                raise RuntimeError(
-                    f"Order {order.id} was updated but could not be retrieved."
-                )
+                quantities: dict[int, int] = {}
+                for item in order.order_items:
+                    quantities[item.product_id] = quantities.get(item.product_id, 0) + item.quantity
+                for product_id, quantity in sorted(quantities.items()):
+                    product = await self.product_repository.get_by_id_for_update(product_id)
+                    if product is None:
+                        raise RuntimeError("An order item references a missing product.")
+                    await self.product_repository.increase_stock(product, quantity)
 
-            return updated_order
-
+            order.status = new_status
+            await self.order_repository.save(order)
+            await db.commit()
+            BUSINESS_OPERATIONS.labels("order_status_updated").inc()
+            return order
         except Exception:
-            await self.order_repository.db.rollback()
+            await db.rollback()
             raise

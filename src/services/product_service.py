@@ -103,7 +103,7 @@ class ProductService:
         Update an existing product.
         """
 
-        product = await self.repository.get_by_id(
+        product = await self.repository.get_by_id_for_update(
             product_id
         )
 
@@ -132,7 +132,7 @@ class ProductService:
         Delete a product.
         """
 
-        product = await self.repository.get_by_id(
+        product = await self.repository.get_by_id_for_update(
             product_id
         )
 
@@ -161,7 +161,7 @@ class ProductService:
         Increase product stock.
         """
 
-        product = await self.repository.get_by_id(
+        product = await self.repository.get_by_id_for_update(
             product_id
         )
 
@@ -191,7 +191,7 @@ class ProductService:
         Decrease product stock.
         """
 
-        product = await self.repository.get_by_id(
+        product = await self.repository.get_by_id_for_update(
             product_id
         )
 

@@ -5,6 +5,7 @@ from sqlalchemy.orm import selectinload
 from src.core.enums import OrderStatus
 from src.models.order import Order
 from src.models.product import Product
+from src.repositories.product_repository import ProductRepository
 from src.models.user import User
 
 
@@ -151,19 +152,13 @@ class AdminRepository:
         Increase the stock of a product.
         """
 
-        result = await self.db.execute(
-            select(Product).where(Product.id == product_id)
-        )
-
-        product = result.scalar_one_or_none()
-
+        repository = ProductRepository(self.db)
+        product = await repository.get_by_id_for_update(product_id)
         if product is None:
             return None
 
-        product.stock += quantity
-
+        await repository.increase_stock(product, quantity)
         await self.db.commit()
-        await self.db.refresh(product)
 
         return product
 

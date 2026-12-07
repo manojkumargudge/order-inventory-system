@@ -209,6 +209,8 @@ class ProductRepository:
             query = query.where(
                 Product.stock > 0
             )
+        elif in_stock is False:
+            query = query.where(Product.stock == 0)
 
         return query
 
@@ -223,7 +225,7 @@ class ProductRepository:
         """
 
         if sort_by is None:
-            return query
+            return query.order_by(Product.id)
 
         column = self.SORT_FIELD_MAPPING.get(
             sort_by
@@ -234,11 +236,11 @@ class ProductRepository:
 
         if order == SortOrder.DESC:
             return query.order_by(
-                column.desc()
+                column.desc(), Product.id
             )
 
         return query.order_by(
-            column.asc()
+            column.asc(), Product.id
         )
 
     def _apply_pagination(
@@ -273,6 +275,9 @@ class ProductRepository:
         update_data = product_data.model_dump(
             exclude_unset=True
         )
+
+        if any(key in update_data and update_data[key] is None for key in ("name", "price", "stock")):
+            raise ValueError("Name, price and stock must have values when supplied.")
 
         for key, value in update_data.items():
             setattr(

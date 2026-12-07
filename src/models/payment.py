@@ -1,6 +1,6 @@
 from decimal import Decimal
 
-from sqlalchemy import Enum, ForeignKey, Numeric, String
+from sqlalchemy import CheckConstraint, Enum, ForeignKey, Numeric, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.core.enums import PaymentStatus
@@ -13,6 +13,9 @@ class Payment(BaseModel):
     """
 
     __tablename__ = "payments"
+    __table_args__ = (
+        CheckConstraint("amount BETWEEN 0 AND 99999999.99", name="ck_payments_amount"),
+    )
 
     order_id: Mapped[int] = mapped_column(
         ForeignKey(

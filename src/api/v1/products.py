@@ -20,6 +20,7 @@ from src.core.enums import (
 from src.db.session import get_db
 from src.models.user import User
 from src.repositories.product_repository import ProductRepository
+from src.schemas.identifiers import DatabaseId
 from src.schemas.inventory import StockUpdateRequest
 from src.schemas.product import (
     ProductCreate,
@@ -194,7 +195,7 @@ async def get_out_of_stock_products(
     response_model=ProductResponse,
 )
 async def get_product_by_id(
-    product_id: int,
+    product_id: DatabaseId,
     product_service: ProductService = Depends(
         get_product_service,
     ),
@@ -222,7 +223,7 @@ async def get_product_by_id(
     response_model=ProductResponse,
 )
 async def update_product(
-    product_id: int,
+    product_id: DatabaseId,
     product_data: ProductUpdate,
     product_service: ProductService = Depends(
         get_product_service,
@@ -231,10 +232,10 @@ async def update_product(
         require_admin(),
     ),
 ):
-    product = await product_service.update_product(
-        product_id,
-        product_data,
-    )
+    try:
+        product = await product_service.update_product(product_id, product_data)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
 
     if product is None:
         raise HTTPException(
@@ -253,7 +254,7 @@ async def update_product(
     "/{product_id}",
 )
 async def delete_product(
-    product_id: int,
+    product_id: DatabaseId,
     product_service: ProductService = Depends(
         get_product_service,
     ),
@@ -285,7 +286,7 @@ async def delete_product(
     response_model=ProductResponse,
 )
 async def increase_stock(
-    product_id: int,
+    product_id: DatabaseId,
     request: StockUpdateRequest,
     product_service: ProductService = Depends(
         get_product_service,
@@ -317,7 +318,7 @@ async def increase_stock(
     response_model=ProductResponse,
 )
 async def decrease_stock(
-    product_id: int,
+    product_id: DatabaseId,
     request: StockUpdateRequest,
     product_service: ProductService = Depends(
         get_product_service,

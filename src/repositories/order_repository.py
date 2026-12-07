@@ -73,19 +73,22 @@ class OrderRepository:
 
         return result.scalar_one_or_none()
 
-    async def get_order_by_id_and_user_for_update(
+    async def get_order_for_update(
         self,
         order_id: int,
-        user_id: int,
+        user_id: int | None = None,
     ) -> Order | None:
         """Lock the order row to serialize cancellation and status updates."""
-        result = await self.db.execute(
+        query = (
             select(Order)
             .options(selectinload(Order.order_items))
-            .where(Order.id == order_id, Order.user_id == user_id)
+            .where(Order.id == order_id)
             .with_for_update(of=Order)
             .execution_options(populate_existing=True)
         )
+        if user_id is not None:
+            query = query.where(Order.user_id == user_id)
+        result = await self.db.execute(query)
         return result.scalar_one_or_none()
 
     async def get_orders_by_user(self, user_id: int) -> list[Order]:

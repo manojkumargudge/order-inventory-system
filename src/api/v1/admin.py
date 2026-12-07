@@ -5,6 +5,7 @@ from src.core.dependencies import require_admin
 from src.db.session import get_db
 from src.models.user import User
 from src.repositories.admin_repository import AdminRepository
+from src.schemas.identifiers import DatabaseId
 from src.schemas.dashboard import DashboardResponse
 from src.schemas.order import OrderResponse
 from src.schemas.product import ProductResponse
@@ -47,7 +48,7 @@ async def get_all_orders(
     response_model=OrderResponse,
 )
 async def get_order_by_id(
-    order_id: int,
+    order_id: DatabaseId,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_admin()),
 ):
@@ -129,10 +130,11 @@ async def get_out_of_stock_products(
     response_model=ProductResponse,
 )
 async def restock_product(
-    product_id: int,
+    product_id: DatabaseId,
     quantity: int = Query(
         ...,
         gt=0,
+        le=2147483647,
         description="Quantity to add",
     ),
     db: AsyncSession = Depends(get_db),
@@ -162,7 +164,7 @@ async def restock_product(
     "/users/{user_id}/role",
 )
 async def change_user_role(
-    user_id: int,
+    user_id: DatabaseId,
     role_data: UserRoleUpdate,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_admin()),

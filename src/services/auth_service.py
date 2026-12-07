@@ -1,4 +1,7 @@
+from anyio.to_thread import run_sync
+
 from src.core.security import (
+    password_workers,
     create_access_token,
     verify_password,
 )
@@ -45,15 +48,14 @@ class AuthService:
         Authenticate a user's credentials.
         """
 
+        if not 3 <= len(username) <= 50 or not 1 <= len(password) <= 128:
+            return None
         user = await self.repository.get_by_username(username)
 
-        if not user:
+        if not user or not user.is_active:
             return None
 
-        if not verify_password(
-            password,
-            user.hashed_password,
-        ):
+        if not await run_sync(verify_password, password, user.hashed_password, limiter=password_workers):
             return None
 
         return user

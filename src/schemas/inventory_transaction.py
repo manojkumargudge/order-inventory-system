@@ -13,10 +13,10 @@ class InventoryTransactionBase(BaseModel):
     Base schema for inventory transactions.
     """
 
-    product_id: int = Field(gt=0)
-    quantity: int = Field(gt=0)
+    product_id: int = Field(gt=0, le=2147483647)
+    quantity: int = Field(gt=0, le=2147483647)
     transaction_type: InventoryTransactionType
-    remarks: str | None = None
+    remarks: str | None = Field(default=None, max_length=255)
 
 
 class InventoryTransactionCreate(

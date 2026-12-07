@@ -1,6 +1,6 @@
 from decimal import Decimal
 
-from sqlalchemy import Enum, ForeignKey, Numeric
+from sqlalchemy import CheckConstraint, Enum, ForeignKey, Numeric
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.core.enums import OrderStatus
@@ -13,6 +13,9 @@ class Order(BaseModel):
     """
 
     __tablename__ = "orders"
+    __table_args__ = (
+        CheckConstraint("total_amount BETWEEN 0 AND 99999999.99", name="ck_orders_total_amount"),
+    )
 
     user_id: Mapped[int] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"),
