@@ -124,6 +124,8 @@ curl -X POST http://localhost:8000/api/v1/payments/1 \
   -H 'Idempotency-Key: payment-001' -d '{"payment_method":"card"}'
 ```
 
+Order lists and the four low-stock and out-of-stock lists accept page and page_size. They default to page 1 and 50 records, and allow at most 100 records per page. Existing list responses remain JSON arrays. The main product catalog keeps its existing default of 10 records. Use successive pages to read beyond the first response. Offset pages can shift when concurrent writes change the collection.
+
 Set TOKEN from login and substitute IDs from actual API responses. Create the example product as an administrator before placing an order. Reusing a creation key with the same payload returns the original resource, including its current state. Reusing it with a changed payload returns 409. Keys are optional for compatibility and strongly recommended for clients that retry. Product prices, payment amounts and dashboard monetary values now serialize as decimal strings. The legacy /health path still reports liveness.
 
 ## Validation
