@@ -1,14 +1,37 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.dependencies import get_current_user
-from src.core.enums import PaymentStatus
+from src.core.enums import PaymentStatus, UserRole
 from src.db.session import get_db
 from src.models.user import User
 from src.repositories.order_repository import OrderRepository
 from src.repositories.payment_repository import PaymentRepository
 from src.schemas.payment import PaymentCreate, PaymentResponse
 from src.services.payment_service import PaymentService
+
+async def require_order_owner(
+    db: AsyncSession,
+    order_id: int,
+    current_user: User,
+) -> None:
+    order = await OrderRepository(db).get_order_by_id_and_user(
+        order_id, current_user.id,
+    )
+    if order is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Order not found.",
+        )
+
+
+async def require_admin_user(current_user: User) -> None:
+    if current_user.role != UserRole.ADMIN:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Admin role required for payment status updates.",
+        )
+
 
 router = APIRouter(
     prefix="/payments",
@@ -42,6 +65,7 @@ async def create_payment(
 
     service = get_payment_service(db)
 
+    await require_order_owner(db, order_id, current_user)
     return await service.create_payment(
         order_id,
         payment_data,
@@ -63,9 +87,9 @@ async def get_payment(
 
     service = get_payment_service(db)
 
-    return await service.get_payment_by_id(
-        payment_id
-    )
+    payment = await service.get_payment_by_id(payment_id)
+    await require_order_owner(db, payment.order_id, current_user)
+    return payment
 
 
 @router.get(
@@ -83,9 +107,8 @@ async def get_payment_by_order(
 
     service = get_payment_service(db)
 
-    return await service.get_payment_by_order_id(
-        order_id
-    )
+    await require_order_owner(db, order_id, current_user)
+    return await service.get_payment_by_order_id(order_id)
 
 
 @router.patch(
@@ -104,6 +127,7 @@ async def mark_payment_success(
 
     service = get_payment_service(db)
 
+    await require_admin_user(current_user)
     return await service.update_payment_status(
         payment_id,
         PaymentStatus.SUCCESS,

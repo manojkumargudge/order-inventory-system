@@ -65,6 +65,19 @@ class ProductRepository:
             product_id,
         )
 
+    async def get_by_id_for_update(
+        self,
+        product_id: int,
+    ) -> Product | None:
+        """Lock one product row until the surrounding transaction ends."""
+        result = await self.db.execute(
+            select(Product)
+            .where(Product.id == product_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        return result.scalar_one_or_none()
+
     async def get_by_name(
         self,
         name: str,
@@ -332,6 +345,8 @@ class ProductRepository:
         Reduce product stock.
         """
 
+        if quantity <= 0 or product.stock < quantity:
+            raise ValueError("Insufficient stock.")
         product.stock -= quantity
 
         await self.db.flush()
@@ -350,6 +365,8 @@ class ProductRepository:
         Increase product stock.
         """
 
+        if quantity <= 0:
+            raise ValueError("Quantity must be greater than zero.")
         product.stock += quantity
 
         await self.db.flush()

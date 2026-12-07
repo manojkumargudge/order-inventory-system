@@ -1,5 +1,6 @@
 from functools import lru_cache
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -14,7 +15,7 @@ class Settings(BaseSettings):
     app_name: str
     app_version: str
     environment: str = "development"
-    debug: bool = True
+    debug: bool = False
 
     # =========================
     # Security Settings
@@ -26,11 +27,6 @@ class Settings(BaseSettings):
     # =========================
     # Database Settings
     # =========================
-    postgres_host: str
-    postgres_port: int
-    postgres_db: str
-    postgres_user: str
-    postgres_password: str
     database_url: str
 
     # =========================
@@ -44,6 +40,15 @@ class Settings(BaseSettings):
     # Logging Settings
     # =========================
     log_level: str = "INFO"
+
+    @model_validator(mode="after")
+    def validate_production_settings(self):
+        if self.environment.lower() == "production":
+            if self.debug:
+                raise ValueError("DEBUG must be false in production.")
+            if len(self.secret_key) < 32 or self.secret_key == "your-secret-key":
+                raise ValueError("Production SECRET_KEY must be at least 32 characters.")
+        return self
 
     model_config = SettingsConfigDict(
         env_file=".env",

@@ -50,8 +50,8 @@ class OrderService:
 
             products_by_id: dict[int, Product] = {}
 
-            for product_id, quantity in requested_quantities.items():
-                product = await self.product_repository.get_by_id(
+            for product_id, quantity in sorted(requested_quantities.items()):
+                product = await self.product_repository.get_by_id_for_update(
                     product_id
                 )
 
@@ -156,7 +156,7 @@ class OrderService:
         Cancel an existing order and restore inventory.
         """
 
-        order = await self.order_repository.get_order_by_id_and_user(
+        order = await self.order_repository.get_order_by_id_and_user_for_update(
             order_id,
             user_id,
         )
@@ -170,8 +170,10 @@ class OrderService:
             )
 
         try:
-            for item in order.order_items:
-                product = await self.product_repository.get_by_id(
+            # Lock the order so concurrent cancellation attempts cannot restock twice.
+            # Lock all products in stable order to prevent inter-order deadlocks.
+            for item in sorted(order.order_items, key=lambda value: value.product_id):
+                product = await self.product_repository.get_by_id_for_update(
                     item.product_id
                 )
 

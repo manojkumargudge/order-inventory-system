@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db.session import get_db
+from src.core.dependencies import require_admin
 from src.repositories.inventory_repository import InventoryRepository
 from src.repositories.product_repository import ProductRepository
 from src.schemas.inventory_transaction import (
@@ -42,6 +43,7 @@ async def create_inventory_transaction(
     service: InventoryService = Depends(
         get_inventory_service
     ),
+    _admin=Depends(require_admin()),
 ):
     """
     Record an inventory transaction.

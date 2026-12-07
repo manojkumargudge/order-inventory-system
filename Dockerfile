@@ -40,6 +40,6 @@ EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')" || exit 1
 
-# Run migrations, then start the app. Real secrets/DB URL come from the
-# ECS task definition's environment, not from this image.
-CMD ["sh", "-c", "alembic upgrade head && uvicorn src.main:app --host 0.0.0.0 --port 8000"]
+# Apply migrations as a separate, serialized deployment step.
+# Multiple ECS replicas must never run schema changes concurrently.
+CMD ["uvicorn", "src.main:app", "--host", "0.0.0.0", "--port", "8000"]
