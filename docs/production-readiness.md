@@ -1,28 +1,24 @@
-# Production readiness: phase 1
+# Production readiness
 
-This change set is a **review candidate**, not production certification.
+## Verified locally
 
-## Changes
-- Restrict inventory mutation to admin users.
-- Verify payment ownership on customer-facing reads and creation; reserve payment state changes for admins. **Do not treat admin status endpoints as trusted payment-provider webhooks.** A provider-signed callback / server-side verification is still required before real money movement.
-- Serialize order cancellation with row locking and acquire stock locks in deterministic product-id order to avoid overselling on concurrent order creation.
-- Validate stock mutation quantities and inventory transaction inputs.
-- Reject inactive accounts and remove RBAC debug prints.
-- Remove per-replica startup migrations; enforce strong production secret settings and default debug off.
+| Check | Result |
+| --- | --- |
+| PostgreSQL | PostgreSQL 18. Existing migration chain validated from empty. New revision ee6bb227fa41 passed fresh upgrade, downgrade by one revision, re-upgrade and Alembic schema comparison. |
+| API and database tests | 29 passed, 0 failed, 0 skipped on Python 3.14.6 and PostgreSQL 18. Includes concurrent purchases, cancellation, administrative adjustments and payments, plus idempotency replay and rollback after a constraint violation. |
+| Branch coverage | 84% overall, 93% order service, 91% payment service, 78% inventory service. |
+| Static checks | Ruff and mypy passed. Bandit reported zero findings. |
+| Runtime dependency audit | pip-audit reported no known vulnerabilities in the resolved runtime requirements. |
+| Secret history scan | Gitleaks reported no leaks. |
+| Container build and scan | Local Docker Desktop failed to start. GitHub Actions is configured to build and scan the image. |
+| Deployment configuration | Compose configuration, deployment shell syntax and app/migration task rendering validated locally. |
+| Load testing | No performance benchmark was run. |
+| Production deployment | ECS configuration and runbook prepared. No AWS or GCP deployment was executed. |
 
-## Deployment blocker
-**Do not merge and deploy this patch as-is without an explicit migrations step.**
-The Docker image no longer executes Alembic on app startup. A release pipeline must run `alembic upgrade head` as a one-off, serialized migration task **before** updating the ECS service. Ensure that step completes successfully, preserves rollback plans and backups, and blocks deployment on failure.
+## Release gates
 
-## Remaining blockers / next phases
-1. Run a real PostgreSQL integration test suite, including simultaneous purchases for the last unit and competing cancellation requests.
-2. Add idempotency keys for order/payment creation, database unique constraints, and replay-safe payment processing.
-3. Replace public payment-status mutation routes with signed provider callbacks and server-authoritative verification; restrict staff operations separately.
-4. Use conditional database stock updates or explicit locks across *all* inventory write paths, including adjustments and admin product edits. Inventory adjustments currently remain a concurrency risk.
-5. Add optimistic versioning / transition rules around orders and payments, and test refunds, cancellation, and state-machine invariants.
-6. Harden deployment with an explicit migration stage, automated test gates before deployment, immutable image digests, rollback procedure, and environment-specific secret management.
-7. Add structured tracing/logging, request IDs, readiness checks against DB, metrics, error budget alerts, and load testing.
-8. Audit dependencies and configuration, validate CORS, add rate limiting, rotate credentials, and run secret scanning.
+- **P0** Validate legacy production data and migration runtime on a restored copy. Review authorization and rollback on the deploy candidate. Real payment processing requires a verified provider integration and is out of scope for this simulated workflow.
+- **P1** Obtain green container and vulnerability scan results from CI. Rehearse Jenkins/ECS rollout and rollback in a staging environment. Configure managed secrets, verified database TLS, restricted metrics, ingress rate limits, alerts and database backups.
+- **P2** Benchmark peak concurrency, pool utilization and p95/p99 response latency on production-like infrastructure. Validate pagination and query plans using representative data. Define an idempotency-key retention lifecycle.
 
-## Review and verification
-Changes were inspected statically against the existing repository. **The full application test suite, concurrency tests, and ECS deployment were not executed by this change.** Do not interpret an open PR as a successful validation.
+**Verdict** The hardening branch is ready for draft review. Production readiness depends on the release gates above.
